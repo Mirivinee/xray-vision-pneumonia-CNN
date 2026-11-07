@@ -1,64 +1,111 @@
-# Pneumonia Detection from Pediatric Chest X-rays
+# Pediatric Chest X-ray Pneumonia Classification
 
-An academic TensorFlow/Keras project for comparing class-imbalance strategies in a scratch CNN and frozen/fine-tuned ImageNet transfer-learning models. This is a research prototype, not a medical diagnostic tool.
+An academic deep-learning project for classifying pediatric chest X-rays as **NORMAL** or **PNEUMONIA**. It compares a scratch-built CNN with class-imbalance strategies and ImageNet-pretrained transfer-learning models, then uses Grad-CAM to visualize model attention.
 
-## Dataset and pipeline
+> **Important:** This repository is for educational and research use only. It is not a medical device and must not be used to diagnose, screen, or guide treatment.
 
-The project uses the Kaggle Chest X-Ray Images (Pneumonia) dataset. The preparation notebook pools the source `train` and `val` images, creates a sorted, stratified 10% validation split with seed 42, retains the source test split, and checks exact duplicate files without deleting images. The currently verified prepared split contains 5,824 images; counts, SHA-256 file entries, and image metadata are recorded in `data/`.
+## What this project does
 
-The data itself is not included in this repository. Set `SPLIT_DIR` in the notebooks to the prepared `chest_xray_cnn_splits` folder. Before training, verify it against the checked-in manifest:
+- Prepares a reproducible, stratified train/validation split and checks the prepared images against a SHA-256 manifest.
+- Compares three CNN training strategies: class weighting, minority-class oversampling, and training-time augmentation.
+- Trains DenseNet121 and ResNet50 models with frozen and fine-tuned backbones.
+- Selects classification thresholds using validation data, targeting at least 90% sensitivity to PNEUMONIA before test evaluation.
+- Creates experiment metrics and Grad-CAM visualizations.
+
+The experiments are implemented primarily as Jupyter notebooks. Shared dataset validation and evaluation utilities are in `src/`.
+
+## Results
+
+The table below reports **historical baseline results** saved with the repository. They were not rerun for the current dataset manifest, and should not be treated as a controlled comparison with future runs.
+
+| Historical baseline | Test accuracy | Macro F1 | NORMAL recall | PNEUMONIA recall |
+|---|---:|---:|---:|---:|
+| Class-weighted CNN | 0.7735 | 0.7378 | 0.5411 | 0.9121 |
+| Oversampling CNN | 0.6262 | 0.3851 | 0.0000 | 1.0000 |
+| Training augmentation CNN | 0.7201 | 0.6251 | 0.2900 | 0.9767 |
+
+The oversampling model predicted every test image as PNEUMONIA, so its zero NORMAL recall is an important failure despite its perfect PNEUMONIA recall. See [experiment results and provenance](docs/experiment_results.md) for details.
+
+**No fresh, canonical-split seven-model comparison is currently recorded.** The transfer-learning notebook writes new results after all seven models have been trained and evaluated.
+
+## Dataset
+
+This project uses the [Chest X-Ray Images (Pneumonia) dataset on Kaggle](https://www.kaggle.com/datasets/paultimothymooney/chest-xray-pneumonia). The images are **not included** in this repository; download and use them in accordance with the dataset's terms.
+
+The checked-in manifest describes the currently verified prepared split: 4,685 training, 521 validation, and 618 test images (5,824 total). Place the prepared dataset somewhere on your machine, then verify it from the repository root:
 
 ```powershell
 python src/data/validate_dataset.py --split-dir "C:\path\to\chest_xray_cnn_splits"
 ```
 
-See [docs/methodology.md](docs/methodology.md) for split provenance, preprocessing, and known limitations.
+The directory should contain `train/`, `val/`, and `test/` folders, each with `NORMAL/` and `PNEUMONIA/` subfolders. The validator checks file paths, hashes, duplicate image contents, and split counts against `data/dataset_manifest.csv` and `data/dataset_manifest_summary.json`.
 
-## Repository map
+For split provenance, preprocessing details, and limitations, see [the methodology](docs/methodology.md).
 
-- `notebooks/01_data_preparation/`: prepared split and EDA notebooks.
-- `notebooks/02_baseline_cnn/`: reusable imbalance helpers and three scratch-CNN experiments.
-- `notebooks/03_transfer_learning/03_transfer_learning_comparison.ipynb`: primary four-configuration transfer-learning experiment.
-- `notebooks/03_transfer_learning/archive/`: preserved earlier transfer notebooks; not competing final workflows.
-- `notebooks/04_explainability/04_gradcam_analysis.ipynb`: Grad-CAM comparison of the four transfer-learning checkpoints.
-- `models/`: existing baseline/legacy checkpoints and frozen/fine-tuned checkpoint destinations.
-- `results/`: recorded baseline results, fresh experiment outputs, EDA, and Grad-CAM figures.
-- `src/data/validate_dataset.py`: read-only manifest verification.
-- `docs/`: methodology, results provenance, and presentation guide.
+## Setup
 
-## Install
-
-Use Python 3.12 and install the pinned dependencies:
+The pinned environment targets **Python 3.12**. From the repository root:
 
 ```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
 
-Select that Python environment as the Jupyter kernel. Run Jupyter from the repository root so notebooks resolve project-relative output paths consistently.
+Select this environment as the Jupyter kernel in your editor. Run notebooks from the repository root so project-relative paths work as expected. TensorFlow training performance depends on your hardware; the documented native-Windows setup is CPU-only.
 
-## Run notebooks
+## Run the experiments
 
-1. `notebooks/01_data_preparation/01_chest_xray_train_val_test_split.ipynb` downloads/prepares the data when a fresh split is needed. It writes prepared images to the KaggleHub cache, not into Git. Existing outputs are hash-checked and never overwritten; set a new empty `SPLIT_OUTPUT_DIR` to create a different split version.
-2. `notebooks/01_data_preparation/02_data_eda_visualization.ipynb` summarizes image quality and class counts.
-3. Execute the three baseline notebooks in order: class-weighted, oversampling, then augmentation. Each verifies the manifest, saves a run-specific model/history/configuration, selects a 90% sensitivity threshold on validation data, and evaluates on test data.
-4. Execute `notebooks/03_transfer_learning/03_transfer_learning_comparison.ipynb`. It trains four DenseNet121/ResNet50 frozen/fine-tuned configurations, starting fine-tuning from each newly trained frozen checkpoint. Existing frozen models are not overwritten.
-5. After all seven models train, the transfer-learning notebook first selects operating points and the preferred model using validation data only, then evaluates all seven models on the held-out test split and creates the unified comparison outputs. To run that step separately, use `python src/evaluation/evaluate_experiments.py --run-id seed42_run01`.
-6. Execute `notebooks/04_explainability/04_gradcam_analysis.ipynb` after the four current-run transfer checkpoints exist. It reads validation images and writes figures under `results/gradcam/`.
+Run the notebooks in this order:
 
-To preserve the original notebook outputs, execute notebooks into run-specific result folders with the repository's `nbclient` runner (run commands from the repository root):
+1. **Prepare data:** `notebooks/01_data_preparation/01_chest_xray_train_val_test_split.ipynb` creates the split; `02_data_eda_visualization.ipynb` explores it. Existing split folders are preserved rather than overwritten.
+2. **Train baselines:** Run `01_baseline_cnn_class_weighted.ipynb`, `02_baseline_cnn_oversampling.ipynb`, and `03_baseline_cnn_augmentation.ipynb` in `notebooks/02_baseline_cnn/`.
+3. **Train transfer-learning models and evaluate:** Run `notebooks/03_transfer_learning/03_transfer_learning_comparison.ipynb`. It trains frozen and fine-tuned DenseNet121 and ResNet50 configurations and, once all seven models are available, selects operating points on validation data before evaluating on the held-out test set.
+4. **Inspect explanations:** Run `notebooks/04_explainability/04_gradcam_analysis.ipynb` after the current-run transfer-learning checkpoints exist.
+
+To run a notebook while keeping its original file and outputs unchanged, use the `nbclient` runner. For example:
 
 ```powershell
 python -m src.run_notebook --input notebooks/02_baseline_cnn/01_baseline_cnn_class_weighted.ipynb --output results/baseline_cnn/seed42_run01/notebooks/01_baseline_cnn_class_weighted.ipynb
-python -m src.run_notebook --input notebooks/02_baseline_cnn/02_baseline_cnn_oversampling.ipynb --output results/baseline_cnn/seed42_run01/notebooks/02_baseline_cnn_oversampling.ipynb
-python -m src.run_notebook --input notebooks/02_baseline_cnn/03_baseline_cnn_augmentation.ipynb --output results/baseline_cnn/seed42_run01/notebooks/03_baseline_cnn_augmentation.ipynb
-python -m src.run_notebook --input notebooks/03_transfer_learning/03_transfer_learning_comparison.ipynb --output results/transfer_learning/seed42_run01/notebooks/03_transfer_learning_comparison.ipynb
-python -m src.run_notebook --input notebooks/04_explainability/04_gradcam_analysis.ipynb --output results/gradcam/seed42_run01/notebooks/04_gradcam_analysis.ipynb
 ```
 
-Run focused code tests with `python -m pytest tests -q`. Fresh comparison files are written to `results/metrics/` and `results/plots/`; the comparison script is invoked by the unified evaluator.
+After training all seven models, the evaluation can also be run from the repository root with:
 
-## Existing artifacts and reproducibility
+```powershell
+python src/evaluation/evaluate_experiments.py --run-id seed42_run01
+```
 
-Files directly under `results/baseline_cnn/` are historical outputs from a different train/validation allocation. Fresh metrics and model outputs are stored under run-ID subfolders and are not mixed with historical results. Existing checkpoints are retained without implying equivalent provenance; `docs/experiment_results.md` distinguishes verified loadability from verified training history. New run-specific checkpoints are ignored by Git; do not commit large models or datasets without an explicit decision about artifact storage.
+Run the focused unit tests with:
 
-The original EDA outputs used a different train/validation allocation from the current prepared split. A manifest now pins the current local split for new comparisons; old baseline scores should not be treated as same-split comparisons with future results. The native-Windows TensorFlow 2.21.0 environment is CPU-only. Earlier baseline logs indicate 70-90 seconds per epoch; the complete seven-model training run is expected to take several hours, and transfer-learning runtime has not been measured. Generate the technical report only after new results and Grad-CAM examples have been reviewed.
+```powershell
+python -m pytest tests -q
+```
+
+## Repository layout
+
+```text
+notebooks/
+  01_data_preparation/   Dataset split and exploratory analysis
+  02_baseline_cnn/       Imbalance helpers and baseline experiments
+  03_transfer_learning/  DenseNet121 and ResNet50 comparison
+  04_explainability/     Grad-CAM analysis
+src/
+  data/                  Dataset manifest validation
+  evaluation/            Metrics, threshold selection, and comparison
+docs/                    Methodology, results provenance, and presentation guide
+data/                    Dataset manifest and summary (not image data)
+models/                  Existing model checkpoints and output locations
+results/                 Historical outputs and experiment output locations
+tests/                   Unit tests
+```
+
+## Evaluation and limitations
+
+- Thresholds are chosen on validation data to maximize precision while meeting the 90% PNEUMONIA sensitivity target; the selected threshold is fixed before test evaluation.
+- Historical baseline scores come from an earlier train/validation allocation. Do not compare them directly with new runs as if they used identical data.
+- The split is not patient-grouped, so patient-level leakage cannot be ruled out. Exact hashes detect byte-identical images, not near-duplicates or images from the same patient.
+- The dataset may contain label noise, acquisition artifacts, and demographic or source-specific bias. Results do not establish clinical validity or external generalization.
+- Grad-CAM is a qualitative visualization; it does not prove that a model used clinically meaningful evidence.
+
+Read [the methodology](docs/methodology.md) and [results provenance](docs/experiment_results.md) before interpreting scores. Existing checkpoints are not all backed by verified training histories; new run-specific model files and datasets should not be committed without an explicit artifact-storage decision.
